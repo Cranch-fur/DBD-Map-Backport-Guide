@@ -8,7 +8,7 @@
 
 **Reference install:** `E:\DBD 6.7.2 PS`.
 
-**Final reference pak:** `pakchunk9650(Toba Landing)-WindowsNoEditor.pak`. 1,723 files. 223,589,205 bytes. `UnrealPak -Verify` is healthy.
+**Final reference pak:** `pakchunk9302(Toba Landing)-WindowsNoEditor.pak`. 1,723 files. 223,589,205 bytes. `UnrealPak -Verify` is healthy.
 
 **Final verification:** 56/56 tiles loaded. 43/43 actors spawned. `BuildingDone` reached. 19 themes and 40 map rows. `Uba_Level_01` is row 0 with `SortingIndex=20` and icon `UI/Icons/Maps/Umbra/iconMap_Uba_Level01.png`. 0 material, shader, SuperStruct, DoorPanel, EscapeDoor, generator or basement errors.
 
@@ -621,9 +621,16 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 - Final Oodle arguments: `-compress -asynccompression -compressionformat=Oodle -compressmethod=Leviathan -compresslevel=6 -compressionblocksize=256KB -multiprocess`.
 - Verify with `-List` and `-Verify`. The mount point must be `../../../DeadByDaylight/Content/...`. The result must be healthy.
 - Name format: `pakchunkXXXX(ModName)-WindowsNoEditor.pak`.
-- Chunk ranges: `3XXX` Horologium core, `4XXX` gameplay, `5XXX–6XXX` cosmetics, `7XXX` visual mods, maps and lobbies, `8XXX` audio and localization, `9XXX` other. The chunk number must be above the base paks (6.7.2 base paks go up to about 348) and above conflicting mods. The final Umbra chunk is `9650`.
+- Chunk ranges: `3XXX` Horologium core, `4XXX` gameplay, `5XXX–6XXX` cosmetics, `7XXX` visual mods, maps and lobbies, `8XXX` audio and localization, `9XXX` other. The chunk number must be above the base paks (6.7.2 base paks go up to about 348) and above conflicting mods.
+- `9300`–`93XX` is reserved for map-related paks. Numbers follow the chronological order in which the maps were released in the game:
+  - `9300` — `pakchunk9300(Streaming Lobby Base)-WindowsNoEditor.pak` (shared streaming lobby base).
+  - `9301` — `pakchunk9301(Custom Lobby)-WindowsNoEditor.pak` (custom lobby).
+  - `9302` — `pakchunk9302(Toba Landing)-WindowsNoEditor.pak` (Umbra, the final build in this guide).
+  - `9303` — reserved for `Nostromo Landing`, the next map released in the game (`pakchunk9303(Nostromo Landing)-WindowsNoEditor.pak`).
+  - For a new map, take the next unused number in this chronological sequence. Do not reuse a number already assigned to a map-related pak.
+- The final Umbra chunk is `9302`.
 - You do not need a `.sig` file when the exe is patched against signature checks (6.7.2 PS is patched). Do not reuse a foreign `.sig`.
-- Final deployed pak: `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9650(Toba Landing)-WindowsNoEditor.pak`. Built from `pakchunk9650_new_20261221j.pak` (1,723 files, 223,589,205 bytes).
+- Final deployed pak: `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9302(Toba Landing)-WindowsNoEditor.pak`. Built from `pakchunk9302_new_20261221j.pak` (1,723 files, 223,589,205 bytes).
 
 ---
 
@@ -701,8 +708,9 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 
 | Artifact | Path |
 |---|---|
-| Final deployed pak | `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9650(Toba Landing)-WindowsNoEditor.pak` |
-| Built pak copy | `...\Temp\opencode\pakchunk9650_new_20261221j.pak` (1,723 files, 223,589,205 bytes) |
+| Final deployed pak | `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9302(Toba Landing)-WindowsNoEditor.pak` |
+| Map-related pak numbers | `9300` Streaming Lobby Base, `9301` Custom Lobby, `9302` Toba Landing (Umbra), `9303` Nostromo Landing (reserved; next map in release chronology) |
+| Built pak copy | `...\Temp\opencode\pakchunk9302_new_20261221j.pak` (1,723 files, 223,589,205 bytes) |
 | Pak list | `...\Temp\opencode\umbra_pak_list.txt` (1,723 entries) |
 | Config | `E:\DBD 6.7.2 PS\DeadByDaylight\Content\AssetRegistryAddons.txt` |
 | ASI | `E:\DBD 6.7.2 PS\DeadByDaylight\Binaries\ASI Mods\DBDAssetRegistry.asi` and `.pdb` |
@@ -752,7 +760,7 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 | `AttachTo ... is not static` on a DoorPanel. | A movable panel has a Static mobility override. | Remove the Static overrides in `BP_UBA_Escape01` DoorPanelB..J. |
 | Wrong or missing Umbra lighting. | Old `LightData` has no Umbra row. | Add the copied Umbra description (→ `BP_Umbra_Lighting_C`). Add the lighting Blueprint and sky textures. Keep old `BP_Sky_Post`. |
 | `TileSets` or `NumberedTile` is different. | New `NumberedTile` is 10×30 and uses `NumberedTile02`. Other tilesets changed. | Do not overwrite these files in the game pak. Restore them only for the planner when necessary. |
-| Conflict with another mod. | Both mods use the same paths, or the other mod has a higher chunk. | Use a higher chunk number (9650 in the final build). Check the load order. |
+| Conflict with another mod. | Both mods use the same paths, or the other mod has a higher chunk. | Use the next unused number in the chronological `93XX` map sequence, above the conflicting mod. Do not reuse `9300`–`9303`. Check the load order. |
 | Old `Data/Dlc/Umbra` conflict. | In 6.7.2, Umbra is End Transmission. | Add only map-specific tables. Do not overwrite `DlcDB` or other DB files. |
 | You need the map but not the lobby. | `LobbyUmbra.umap` is in the 7.0.0 base Paks, not in the DLC map export. | Treat the lobby separately. The playable map does not need the lobby. |
 | `Missing shader resource for hash ...`. | Unrelated old shader library entries. | Ignore these lines. |
