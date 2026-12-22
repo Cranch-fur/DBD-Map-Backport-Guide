@@ -357,6 +357,9 @@ cooked `MaterialInstanceConstant` 将静态着色器资源存储在 `NormalExpor
 - UAssetAPI 将带数字后缀的名称存储为基础名称和编号。比较 `FName.ToString()`，而不只是 `.Value.Value`。
 - 参数名称必须完全匹配，包括混合和自发光参数上的 `|     ` 前缀。
 - 将基础属性覆盖与 donor 匹配。`TwoSided` 或 `CastMaskedMaterialShadow` 等小差异也可能改变结果。
+- 在 MI 上添加或修改参数时，请根据父主材质的 `CachedExpressionData` → `Parameters` → `RuntimeEntries`（`ParameterInfos` 与 `ExpressionGuids` 是并行数组）设置其 `ExpressionGUID`。重命名或添加参数时不要克隆 donor 的 GUID；错误的 GUID 会使覆盖失效。
+- 忽略或移除旧主材质中不存在的 7.0.0 参数名。它们是无效参数，不影响渲染。
+- 替换纹理时，同时更新 `Package` 导入和 `Texture2D` 导入，并更新 `TextureStreamingData` 中对应的 `TextureName` 条目。
 
 ### 第一遍：让地图加载
 
@@ -366,10 +369,10 @@ cooked `MaterialInstanceConstant` 将静态着色器资源存储在 `NormalExpor
 |---|---|
 | 使用旧根主材质的静态 MI | 恢复原始包。从匹配的旧 donor 复制 `Extras`、`StaticParameters` 和 `BasePropertyOverrides`。设置 `bHasStaticPermutationResource=True`。按根主材质、静态开关、组件掩码和基础属性匹配 donor。 |
 | `Materials/Lighting/MI_LF_UBA_SmallScreen01` | 将此 MI 设为非静态。它继承旧 `M_LF_TubeLight` 的着色器映射。移除静态标志和 `StaticParameters`；清空 `Extras`；设置 `ShadingModel=MSM_Unlit` 和 `OpacityMaskClipValue=0.3333`。 |
-| 屏幕 MI（`MI_Umbra_LogoScreen`、`_2`、`_3`、`Screen2`、`Screen3`） | 重新挂接到旧 `M_Ind_Camp_ComputerScreen_Master`。从 `MI_Ind_Camp_Screen_Logo`（`LogoScreen*`）或 `MI_Ind_Camp_Screen_ScrollCode`（`Screen2/3`）复制 `Extras`、`StaticParameters` 和 `BasePropertyOverrides`。重命名 `Texture` → `BaseTexture`、`Animation Speed` → `SubUV_Playrate`、`Brightness` → `ScreenEmissiveIntensity`、`Emissive` → `ScreenGlowIntensity`、`Glitch Panner X/Y` → `GlitchDistortion_PanSpeed_X/Y`。 |
+| 屏幕 MI（`MI_Umbra_LogoScreen`、`_2`、`_3`、`Screen2`、`Screen3`） | 从旧 `M_Ind_Camp_ComputerScreen_Master` 下匹配的 6.7.2 donor MI 重新构建：`LogoScreen*` 使用 `MI_Ind_Camp_Screen_Logo`（序列帧变体），`Screen2/3` 使用 `MI_Ind_Camp_Screen_ScrollCode`（`BaseTexture` 变体）。复制 donor 的完整参数集、`Extras`、`StaticParameters` 和 `BasePropertyOverrides`；只替换纹理并调整数值。不要保留无效的 7.0.0 参数，也不要只依赖重命名旧值。参见“在 6.7.2 上修复 7.0.0 屏幕材质”。 |
 | 全息图 | `MI_Umbra_Hologram_PlanetShip` → 旧 `M_Base_UnlitTranslucent`，donor `MI_LensFlare_4`；重命名 `Boost` → `Emissive Power`、`Color1` → `EmissiveColor`。`MI_Umbra_Hologram_BG` → 直接使用旧 `MI_LensFlare_4`；使用相同重命名并复制 BaseProps。 |
 | 新主材质 | 从暂存区移除 `M_Umbra_Screen`、`M_Umbra_Hologram`、`M_Umbra_Hologram_PRay` 和 `M_Umbra_Hologram_ProjectionRay`。 |
-| 网格体和 Niagara 导入 | `SM_UBA_MainBase_Computers_Blocker_B`、`SM_UBA_MainBase_Int_Left_BigComputer`、`SM_UBA_MainBase_Wall_Computer`：将 `M_Umbra_Screen` 改为旧 `MI_Ind_Camp_Screen_ScrollCode`。`NS_Umbra_Hologram`：将 `M_Umbra_Hologram_PRay` 和 `M_Umbra_Hologram_ProjectionRay` 改为旧 `MI_LightRaysBasement`。 |
+| 网格体和 Niagara 导入 | `SM_UBA_MainBase_Computers_Blocker_B`、`SM_UBA_MainBase_Int_Left_BigComputer`、`SM_UBA_MainBase_Wall_Computer`：将 `M_Umbra_Screen` 改为 `MI_Umbra_LogoScreen`（`BigComputer` 上的 `LogoScreen_2/3` 导入保持不变）。`NS_Umbra_Hologram`：将 `M_Umbra_Hologram_PRay` 和 `M_Umbra_Hologram_ProjectionRay` 改为旧 `MI_LightRaysBasement`。 |
 | `Materials/` 之外的动物 MI | `MI_alienbird01`、`MI_AlienSpider01`、`MI_AlienCentipede01`：保留为旧 `MI_Camper_Cust` 和 `MI_Camper_Cust_DS` 的非静态子 MI。移除 `bHasStaticPermutationResource`、`StaticParameters`、`Extras` 和 `bOverride_OpacityMaskClipValue`。将 `BasePropertyOverrides` 设为 `OpacityMaskClipValue=0.3333`，不带覆盖标志。 |
 
 这一遍之后，地图加载时没有材质编译错误。测试加载了 56/56 个瓦片，生成了 43/43 个 Actor，并到达 `BuildingDone`。
@@ -390,11 +393,25 @@ cooked `MaterialInstanceConstant` 将静态着色器资源存储在 `NormalExpor
 | **寄生体和钩子** | `\|     Intensity ....` 来自新主材质，值为 2.86592。触须发出明亮的白蓝色光。 | 为 `MI_UBA_Parasite_01_Interactable` 设置 0.05，为 `MI_UBA_Parasite_01` 设置 0.1。这些值与旧 donor 匹配。 |
 | **小屋苔藓** | 新的混合比例（`Min=-0.1`、`Max=465`、`Contrast=0.8`、`Intensity=7`）将第二层在整个墙上设为 1。 | 使用旧 `MI_Mtr_Concrete_01` 值：`Blending Intensity ..=12.2`、`Blend Min ..=0.024242`、`Blend Max ..=0.287746` 和 `Blend Contrast ..=4.055842`。将这些值应用到 `MI_UBA_AlienTechBase_moss`、`AlienTechPattern_moss` 和 `AlienTech_Cubes_Moss`。名称包含 `\|     ` 前缀。 |
 | **巨型 LandmarkPlant** | 网格体是骨骼网格体。旧 `M_Simple` 和 `MIM_Simple_01` 没有 `bUsedWithSkeletalMesh=True`。游戏显示 WorldGrid。 | 将 `MI_UBA_LandmarkPlant_Body_01` 和 `Flesh_01` 重新挂接到旧 `MIM_Simple_InteractableObject`。从旧 `MI_Pallet_02` 复制 Extras、StaticParameters 和 BaseProps。创建别名 `\|     Tint Map Intensity`。 |
+| **出现 BLEND 纹理的方块** | `MI_UBA_AlienTech_Cubes_01` 和 `MI_UBA_AlienTech_Cubes_Moss` 启用了 `Use Tint Opacity Map=True`，但 `\|     Tint Opacity Map` 为空（null）。旧混合母材质因此使用默认的 `T_RgbMaskWithAlpha_Default`——带有 **BLEND** 字样的调试纹理。 | 在两个 MI 中将 `\|     Tint Opacity Map` 设为 `/Game/Textures/Environment/Tiles/Black`（`Black`，8×8 黑色纹理）。当 `Use ... Map` 开关开启而贴图参数为空时，会显示旧母材质的调试默认贴图。 |
+| **带 BLEND 的尸体头盔** | `MI_UBA_CorpseS37_Helmet_01`（用于所有 `SM_UBA_CorpseS37_*` 网格体、`SM_UBA_CorpseS37_Helmet_01` 和 `SM_UBA_CorpseS37_Light_01`）的 6.7.2 着色器排列（`Extras`）来自旧 donor，且该 donor 的 `Use Emissive Map ....=True`，因此旧着色器在面罩上采样了继承的默认 `Emissive Map ....`（`T_RgbMaskWithAlpha_Default`，BLEND 调试纹理）。 | 将旧 6.7.2 `MI_ECL_LightFixture_Off_02`（`Use Emissive=False`、`Use Emissive Map ....=True`、`Use Opacity Map ....=False`）的 `Extras` 和 `StaticParameters` 复制到 `MI_UBA_CorpseS37_Helmet_01`。保留 Helmet 纹理和 `BasePropertyOverrides`。这会关闭头盔自发光并呈现 7.0.0 的深色面罩。 |
+| **显示器屏幕：Umbra 标志** | `MI_Umbra_LogoScreen`、`_2`、`_3` 使用 Umbra 标志序列帧。使用 7.0.0 风格的旧值时材质配置错误：错误的 `SubUV_Scale` 会显示多个单元格（标志很小）；`OverlayVisibility=1` 叠加了 Skull Merchant 覆盖层；外观是黑白的而不是蓝色。15×15 的 `T_Umbra_Camp_Logo_Anim6` 保持帧本身也有抖动，因此标志在入场动画后会抖动。 | 从旧 6.7.2 `MI_Ind_Camp_Screen_Logo` 重建三个 MI：`SubUVTexture=T_Umbra_Camp_Logo_Anim`（8×8，保持帧稳定；`Anim6` 为 15×15 且会抖动）、`BaseTexture=T_Perlin_Noise_M`、`SubUVImages_X/Y=8`、`SubUV_Scale=1.0`、`SubUV_Playrate=0.26`（`_2`/`_3`：`0.21`）、`ScreenEmissiveIntensity=0.35`、`ScreenGlowIntensity=0`、`GlitchDistortion=0`、`GlitchDistortion_PanSpeed_X/Y=0`、`GlitchDistortion_Offset_X/Y=0`、`GlitchDistortion_Tiling_X/Y=1`、`OverlayVisibility=0`、`OverlayColor=(0,0,0,1)`、`SubUV_Tint=(1,1,1,1)`、`UseSubUVTexture=True`。将故障扭曲参数归零也能消除抖动；playrate 控制调整后的动画速度。雷达网格覆盖层替代了之前的噪点“雾”背景，`ScreenEmissiveIntensity=0.35` 让屏幕保持足够暗，以显示标志细节。在 6.7.2 主材质中可见 UV 范围为 `1 / (SubUV_Scale * SubUVImages)`，因此 `1.0` 正好显示一帧。最终蓝色外观：设置 `SubUV_Tint=(0.55,0.8,1.0,1)`，并启用 `Overlay=T_UBA_ScreenDisplay03_02_BC`、`OverlayColor=(0.006,0.016,0.06,1)`、`OverlayVisibility=1`、`OverlayPulse_Max/Min=1`、`OverlayPulse_Speed=0`、`Overlay_Tiling_X/Y=1`。不要使用 `(0.12,0.32,1.0)` 这类明亮的覆盖层颜色：叠加式覆盖层会过曝并遮住标志。 |
+| **显示器屏幕：雷达** | `MI_Umbra_Screen3`（位于 `SM_UBA_Pannels_03`）使用 `BaseTexture`（`UseSubUVTexture=False`）。复用 ScrollCode donor 的数值时平移仍然启用（`BaseTexture_PanSpeed_Y=0.03`、`SteppedPanSpeed=5`），导致雷达向上滚动；缺少 donor 的遮罩和渐变值也会产生类似故障的输出。 | 从旧 6.7.2 `MI_Ind_Camp_Screen_ScrollCode` 重建：`BaseTexture=T_UBA_ScreenDisplay03_02_BC`（`/Game/Textures/Environment/Umbra/Props/T_UBA_ScreenDisplay03_02_BC`）、`BaseTexture_Mask=White_Linear`、`OverlayColor=(0,0,0,1)`、`OverlayVisibility=0`、`GlitchDistortion=0`、`GlitchDistortion_Tiling_X=0.05`、`ScreenGradientVisibility=1`、`ScreenGradientHeight=0.25`、`SubUVImages_X/Y=8`、`SubUV_Playrate=30`、`ScreenEmissiveIntensity=1`、`UseSubUVTexture=False`。设置 `BaseTexture_PanSpeed_Y=0` 和 `SteppedPanSpeed=1` 以停止滚动。`MI_Umbra_Screen2` 使用相同设置，纹理为 `T_UBA_ScreenDisplay01_BC`。 |
+
+### 在 6.7.2 上修复 7.0.0 屏幕材质
+
+7.0.0 主材质（`M_Umbra_Screen` 和三个全息主材质）无法在 6.7.2 cooked 游戏中编译：日志显示 `Tried to access an uncooked shader map ID in a cooked application` 和 `Can't compile ... with cooked content`。虽然两个版本都是 UE4.27.2，但 cooked 着色器映射属于不同的引擎构建。请使用具有兼容着色器的 6.7.2 主材质重建外观。
+
+1. 选择具有相同根主材质和所需着色器变体的可用 6.7.2 donor MI：`UseSubUVTexture=True` 序列帧使用 `MI_Ind_Camp_Screen_Logo`，`UseSubUVTexture=False` 的 `BaseTexture` 屏幕使用 `MI_Ind_Camp_Screen_ScrollCode`。两者都使用 `M_Ind_Camp_ComputerScreen_Master`。
+2. 克隆 donor MI：将导出重命名为目标 MI，替换纹理的 `Package` 和 `Texture2D` 导入，更新 `TextureStreamingData`，调整标量和向量参数。保留 donor 的 `Extras`、`StaticParameters`、`BasePropertyOverrides` 以及 `bHasStaticPermutationResource=True`，以使用 6.7.2 着色器变体。
+3. 根据父主材质的 `CachedExpressionData`（`RuntimeEntries` → `ParameterInfos`/`ExpressionGuids`）修正每个 `ExpressionGUID`。如果 donor 缺少所需参数，克隆一个同类型的现有参数、重命名并赋予主材质的 GUID。
+4. 重新指向正确的网格体：`SM_UBA_MainBase_Computers_Blocker_B`、`SM_UBA_MainBase_Wall_Computer` 以及 `SM_UBA_MainBase_Int_Left_BigComputer` 的 `M_Umbra_Screen` 槽位 → `MI_Umbra_LogoScreen`；`SM_UBA_Pannels_03` 已经使用 `MI_Umbra_Screen3`（雷达）。不要把这些电脑网格体指向 `MI_Ind_Camp_Screen_ScrollCode` 或 `MI_Umbra_Screen3`。
+5. 视觉检查：雷达屏幕静止并显示完整蓝色雷达；标志屏幕在深蓝色雷达网格背景上显示一个填满屏幕的蓝色 Umbra 标志帧，亮度足够暗以显示标志细节，按预期速度播放，且没有 Skull Merchant 覆盖层。
 
 检查：
 
 - 游戏日志：0 个 `LogMaterial: Error`，0 个 uncooked shader map，0 个缺失骨骼使用标志警告。
-- 视觉检查：钩子、小屋苔藓、红色植物和巨型花朵外观正确。
+- 视觉检查：钩子、小屋苔藓、红色植物和巨型花朵外观正确；方块上没有 BLEND 纹理；标志屏幕在深蓝色雷达网格背景上显示一个填满屏幕的蓝色动画帧；雷达屏幕静止且干净。
 
 ---
 
@@ -566,6 +583,12 @@ DeadByDaylight-Win64-Shipping.exe -eac-nop-loaded -SaveToUserDir -UserDir="User 
 | 多于 1 个地下室生成器，或缺失类型 15。 | `BP_TL_St_Shack` 的 `ActorSpawner_141` 类型为 `MeatLocker_Big`。 | 将类型改为 `Basement_Attachments`（15）。 |
 | 材质使用默认材质。日志显示 `uncooked shader map ID` 或 `Can't compile`。 | 新的 cooked `Extras` 数据与 6.7.2 着色器不匹配。 | 将每个 MI 适配到旧 donor 的 `Extras`、`StaticParameters` 和基础属性。移除新主材质。重新指向导入。设置 `bHasStaticPermutationResource=True`。 |
 | 视觉问题：霓虹颜色、缺失层、发光或花朵 WorldGrid。 | 旧主材质默认值、参数名称或比例不匹配。缺少骨骼使用标志。 | 复制缺失向量。替换调试纹理。创建别名或重命名参数。使用旧 donor 值。将 LandmarkPlant 重新挂接到支持骨骼的母材质。 |
+| 方块或混合材质上出现带有 **BLEND** 字样的调试纹理。 | MI 启用了 `Use Tint Opacity Map`（或其他 `Use ... Map` 开关），但贴图参数为空，旧母材质因此使用 `T_RgbMaskWithAlpha_Default`。 | 将参数设为真实贴图。对于 `MI_UBA_AlienTech_Cubes_01` 和 `MI_UBA_AlienTech_Cubes_Moss`，将 `\|     Tint Opacity Map` 设为 `Black`（`/Game/Textures/Environment/Tiles/Black`）。注意 `\|     ` 前缀。 |
+| 显示器显示平铺的动画帧网格、标志很小、标志抖动，或屏幕被 Skull Merchant 覆盖层遮挡。 | 屏幕 MI 仍使用旧的 7.0.0 参数；`SubUV_Scale` 错误；`OverlayVisibility` 默认为 `1`，使用 `T_Ind_Camp_VideoUI_WIP`；15×15 的 `T_Umbra_Camp_Logo_Anim6` 保持帧抖动。 | 从旧 `MI_Ind_Camp_Screen_Logo` 或 `MI_Ind_Camp_Screen_ScrollCode` 重建 MI。使用 `T_Umbra_Camp_Logo_Anim`（8×8）、`SubUVImages_X/Y=8`、`SubUV_Scale=1.0`（`可见 UV = 1 / (SubUV_Scale * SubUVImages)`）、`SubUV_Playrate=0.26`/`0.21`、`ScreenEmissiveIntensity=0.35`。将 `GlitchDistortion`、`GlitchDistortion_PanSpeed_X/Y`、`GlitchDistortion_Offset_X/Y` 归零并设置 `GlitchDistortion_Tiling_X/Y=1`。最终蓝色雷达网格外观：设置 `SubUV_Tint=(0.55,0.8,1.0,1)`、`Overlay=T_UBA_ScreenDisplay03_02_BC`、`OverlayColor=(0.006,0.016,0.06,1)`、`OverlayVisibility=1`、`OverlayPulse_Max/Min=1`、`OverlayPulse_Speed=0`、`Overlay_Tiling_X/Y=1`。 |
+| 雷达屏幕向上滚动。 | 从 ScrollCode donor 复制了 `BaseTexture_PanSpeed_Y=0.03` 和 `SteppedPanSpeed=5`。 | 在 `MI_Umbra_Screen3`（以及 `Screen2`）上设置 `BaseTexture_PanSpeed_Y=0` 和 `SteppedPanSpeed=1`。 |
+| 蓝色标志屏幕过曝，标志不可见。 | 叠加式蓝色覆盖层过亮（`OverlayColor` 接近 `(0.12,0.32,1.0)`）或屏幕自发光强度过高。 | 使用深蓝色 `OverlayColor=(0.006,0.016,0.06,1)`，保留 `SubUV_Tint=(0.55,0.8,1.0,1)`，设置 `ScreenEmissiveIntensity=0.35`，并设置 `OverlayPulse_Max/Min=1`、`OverlayPulse_Speed=0`。 |
+| 标志屏幕背景看起来像噪点雾，不符合显示器风格。 | 覆盖层使用了 `T_Perlin_Noise_M`（云状噪点）而不是屏幕纹理。 | 设置 `Overlay=T_UBA_ScreenDisplay03_02_BC`（`/Game/Textures/Environment/Umbra/Props/T_UBA_ScreenDisplay03_02_BC`）、`OverlayColor=(0.006,0.016,0.06,1)`、`OverlayVisibility=1`、`Overlay_Tiling_X/Y=1`。这样得到静态深蓝色雷达网格背景。 |
+| 尸体头盔面罩上显示发光的 BLEND 文字。 | `MI_UBA_CorpseS37_Helmet_01` 使用了来自旧 donor 的 `Extras` 排列，该 donor 的 `Use Emissive Map ....=True`；旧着色器会采样继承的 `Emissive Map ....` = `T_RgbMaskWithAlpha_Default`。 | 将旧 `MI_ECL_LightFixture_Off_02`（`Use Emissive=False`）的 `Extras` 和 `StaticParameters` 复制到 `MI_UBA_CorpseS37_Helmet_01`。这会关闭头盔自发光并显示深色面罩。 |
 | 光照错误。 | 旧 `LightData` 没有 Umbra 行。 | 添加复制的 Umbra 描述（→ `BP_Umbra_Lighting_C`）。添加光照 Blueprint 和天空纹理。保留旧 `BP_Sky_Post`。 |
 | `TileSets` 或 `NumberedTile` 不同。 | 新 `NumberedTile` 为 10×30，并使用 `NumberedTile02`。 | 不要在游戏 pak 中覆盖这些文件。仅在需要时为规划器恢复它们。 |
 | 与其他模组冲突。 | 两个模组使用相同路径，或另一个模组的 chunk 更高。 | 使用更高的 chunk 编号。 |
