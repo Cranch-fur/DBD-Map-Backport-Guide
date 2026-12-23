@@ -1,4 +1,4 @@
-# Как перенести карту Dead by Daylight в старую версию
+﻿# Как перенести карту Dead by Daylight в старую версию
 
 ### Из DBD 7.0.0 в DBD 6.7.2 — практическое руководство
 
@@ -72,7 +72,7 @@ DeadByDaylight/Content/Blueprints/Tiles/TileBase01     # базовый клас
 
 `TilePath` и `MapPath` — это имена папок, а не полные пути. `SubstitutionElements` и `AudioThemeSoundBank` — мягкие ссылки, поэтому DataTable тоже является источником зависимостей.
 
-> **ОСТОРОЖНО:** В 6.7.2 папка `Data/Dlc/Umbra` относится к другому DLC (End Transmission). Не перезаписывайте `DlcDB`, `CharacterDescriptionDB`, `CustomizationItemDB` и другие DB-файлы. Добавляйте в мод только нужные таблицы карты.
+> **Ремарка про DlcIDString:** `DlcIDString` должен существовать в целевой игре (6.7.2) либо использовать стандартное/пустое значение. `Quantum` в примере Umbra — существующий DLC в 6.7.2, поэтому он работает. Для новой карты/темы, чей DLC ID отсутствует в 6.7.2 (например, `Wormhole`), не используйте ID другого существующего DLC. В строке темы оставьте `DlcIDString` пустым/`None` (как у стандартных тем `Industrial`, `Farm`, `Common`), а в строке `ProceduralMaps` задайте `DlcIDString = "0"` (как у стандартных карт). Иначе игра пишет в лог предупреждения `UDataTable::FindRow` для отсутствующего DLC ID и может скрыть карту из списка Custom Game.
 
 ### Строка выбора и иконка
 
@@ -80,6 +80,40 @@ DeadByDaylight/Content/Blueprints/Tiles/TileBase01     # базовый клас
 
 - Строка `ProceduralMaps` для карты. В финальном исправлении она находится в **DLC-таблице**: `/Game/Data/Dlc/Umbra/ProceduralMaps`. В таблице только `Uba_Level_01`. Не перезаписывайте глобальную `/Game/Data/ProceduralMaps`.
 - Иконка карты: `UI/UMGAssets/Icons/Maps/Umbra/iconMap_Uba_Level01.uasset` и `.uexp`. Строка использует `SortingIndex = 20` и путь миниатюры `UI/Icons/Maps/Umbra/iconMap_Uba_Level01.png`. Не удаляйте иконку при чистке файлов.
+
+### Освещение и `LightData`
+
+`Blueprints/GameplayElements/Lighting/LightData` — это **один глобальный** ассет `ULightingData`, а не DLC-таблица. В 6.7.2 по этому пути существует только один пакет; в DLC-папках лежат `LevelGen_ThemePropertiesDB` и `ProceduralMaps`, но не `LightData`.
+
+`LightData` содержит:
+
+- `DefaultLighting` и `DefaultAtlantaLighting`: запасные Blueprint-ы освещения, если строка темы не найдена (по умолчанию `BP_Lighting_01_C`).
+- `Descriptions`: массив строк тем. В каждой строке:
+  - `ThemeName`: поле `Name` из `LevelGen_ThemePropertiesDB` (например, `Wormhole`, `Umbra`, `Qatar`), а не отображаемое имя или имя карты.
+  - `LightingDetailsLowMedium.LightBlueprint`: soft class path к Blueprint-у освещения для Low/Medium.
+  - `LightingDetailsHighUltra.LightBlueprint`: soft class path к основному Blueprint-у освещения.
+  - `LightingAtlanta.LightBlueprint`: необязательный Atlanta-вариант; часто `None`.
+  - `TextureCube`: необязательный soft object path к кубической текстуре неба; часто `None`.
+
+Примеры строк:
+
+```text
+ThemeName = Wormhole
+LowMedium = /Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting_LowEnd.BP_Wormhole_Lighting_LowEnd_C
+HighUltra = /Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting.BP_Wormhole_Lighting_C
+Atlanta = None
+TextureCube = None
+
+ThemeName = Umbra
+LowMedium = /Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C
+HighUltra = /Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C
+Atlanta = None
+TextureCube = None
+```
+
+Soft class path Blueprint-ов имеет формат `/Game/.../BP_Name.BP_Name_C`; `TextureCube` использует `/Game/Textures/.../T_Name.T_Name` без `_C`. Blueprint-ы освещения — это отдельные ассеты в `Blueprints/GameplayElements/Lighting/`, обычно с именами `BP_<Theme>_Lighting` и `BP_<Theme>_Lighting_LowEnd`. Папки карт в `ProceduralLevelGeneration/TiledMaps/Completed/<NN-Theme>` помогают определить новые темы; `ThemeName` всё равно берётся из `LevelGen_ThemePropertiesDB.Name`. Если в актуальной версии игры `LightData` пустой, строки можно собрать вручную по путям к Blueprint-ам освещения.
+
+Приватный сервер 6.7.2 поставляется с `pakchunk9399(Procedural Data)-WindowsNoEditor.pak`, внутри которого уже созданы массивные обобщённые `ProceduralGenerationData` и `LightData` с информацией о контенте вплоть до актуальной на момент выхода руководства версии игры. Не перезаписывайте эти глобальные пакеты в отдельных карт-модах; используйте общий pak `Procedural Data` и держите в карт-моде только специфичные для карты ассеты.
 
 ### Зависимости и звук
 

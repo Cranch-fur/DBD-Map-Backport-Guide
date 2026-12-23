@@ -1,4 +1,4 @@
-# 如何将 Dead by Daylight 地图移植到旧版本
+﻿# 如何将 Dead by Daylight 地图移植到旧版本
 
 ### 从 DBD 7.0.0 到 DBD 6.7.2 — 实用指南
 
@@ -72,7 +72,7 @@ DeadByDaylight/Content/Blueprints/Tiles/TileBase01     # 基类（6.7.2 已有�
 
 `TilePath` 和 `MapPath` 是文件夹名称，不是完整路径。`SubstitutionElements` 和 `AudioThemeSoundBank` 是软引用，因此 DataTable 也是依赖来源。
 
-> **注意：** 在 6.7.2 中，文件夹 `Data/Dlc/Umbra` 属于另一个 DLC（End Transmission）。不要覆盖 `DlcDB`、`CharacterDescriptionDB`、`CustomizationItemDB` 或其他 DB 文件。只把需要的地图表放进模组。
+> **DlcIDString 备注：** `DlcIDString` 必须是目标游戏（6.7.2）中存在的 DLC ID，或者使用标准/空值。Umbra 示例中的 `Quantum` 是 6.7.2 已有的 DLC，所以可用。对于 6.7.2 中不存在对应 DLC ID 的新地图/主题（例如 `Wormhole`），不要复用其他无关的现有 DLC ID。主题行的 `DlcIDString` 留空/`None`（像标准主题 `Industrial`、`Farm`、`Common`），`ProceduralMaps` 行的 `DlcIDString` 设为 `"0"`（像标准地图）。否则游戏会记录 `UDataTable::FindRow` 警告（找不到该 DLC ID），并可能把地图从 Custom Game 列表中隐藏。
 
 ### 选择行和图标
 
@@ -80,6 +80,40 @@ Custom Game 地图列表还需要两个项目：
 
 - 地图的 `ProceduralMaps` 行。在最终修复中，这一行位于 **DLC 表**：`/Game/Data/Dlc/Umbra/ProceduralMaps`。表里只有 `Uba_Level_01`。不要覆盖全局 `/Game/Data/ProceduralMaps`。
 - 地图图标：`UI/UMGAssets/Icons/Maps/Umbra/iconMap_Uba_Level01.uasset` 和 `.uexp`。该行使用 `SortingIndex = 20` 和缩略图路径 `UI/Icons/Maps/Umbra/iconMap_Uba_Level01.png`。清理文件时不要删除图标。
+
+### 光照与 `LightData`
+
+`Blueprints/GameplayElements/Lighting/LightData` 是一个**全局** `ULightingData` 资源，不是按 DLC 拆分的表。6.7.2 中该路径只有一个包；DLC 文件夹里是 `LevelGen_ThemePropertiesDB` 和 `ProceduralMaps`，不是 `LightData`。
+
+`LightData` 包含：
+
+- `DefaultLighting` 和 `DefaultAtlantaLighting`：找不到主题行时使用的后备光照 Blueprint（默认 `BP_Lighting_01_C`）。
+- `Descriptions`：主题行数组。每行包含：
+  - `ThemeName`：来自 `LevelGen_ThemePropertiesDB` 的 `Name` 字段（例如 `Wormhole`、`Umbra`、`Qatar`），不是显示名称或地图名称。
+  - `LightingDetailsLowMedium.LightBlueprint`：低/中画质光照 Blueprint 的 soft class path。
+  - `LightingDetailsHighUltra.LightBlueprint`：主光照 Blueprint 的 soft class path。
+  - `LightingAtlanta.LightBlueprint`：可选的 Atlanta 变体，通常为 `None`。
+  - `TextureCube`：可选的天空立方体贴图 soft object path，通常为 `None`。
+
+示例行：
+
+```text
+ThemeName = Wormhole
+LowMedium = /Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting_LowEnd.BP_Wormhole_Lighting_LowEnd_C
+HighUltra = /Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting.BP_Wormhole_Lighting_C
+Atlanta = None
+TextureCube = None
+
+ThemeName = Umbra
+LowMedium = /Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C
+HighUltra = /Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C
+Atlanta = None
+TextureCube = None
+```
+
+Blueprint 的 soft class path 格式为 `/Game/.../BP_Name.BP_Name_C`；`TextureCube` 使用 `/Game/Textures/.../T_Name.T_Name`，不带 `_C`。光照 Blueprint 是 `Blueprints/GameplayElements/Lighting/` 下的独立资源，通常命名为 `BP_<Theme>_Lighting` 和 `BP_<Theme>_Lighting_LowEnd`。`ProceduralLevelGeneration/TiledMaps/Completed/<NN-Theme>` 下的地图文件夹有助于识别新主题；但行的 `ThemeName` 仍来自 `LevelGen_ThemePropertiesDB.Name`。如果当前版本的 `LightData` 为空，可以根据光照 Blueprint 路径手动补全这些行。
+
+6.7.2 私服自带 `pakchunk9399(Procedural Data)-WindowsNoEditor.pak`，其中已经创建了大规模通用的 `ProceduralGenerationData` 和 `LightData`，包含截至本指南编写时当前游戏版本的内容信息。不要在单个地图模组中覆盖这些全局包；请使用共享的 `Procedural Data` pak，并在地图模组中只保留该地图专用资源。
 
 ### 依赖和声音
 

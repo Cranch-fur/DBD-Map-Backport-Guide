@@ -1,4 +1,4 @@
-# How to Backport a Dead by Daylight Map
+﻿# How to Backport a Dead by Daylight Map
 
 ### From DBD 7.0.0 to DBD 6.7.2 — a practical field guide
 
@@ -72,7 +72,7 @@ DeadByDaylight/Content/Blueprints/Tiles/TileBase01     # base class (already in 
 
 `TilePath` and `MapPath` are folder names, not full paths. `SubstitutionElements` and `AudioThemeSoundBank` are soft references, so the DataTable is also a source of dependencies.
 
-> **CAUTION:** In 6.7.2, the folder `Data/Dlc/Umbra` belongs to a different DLC (End Transmission). Do not overwrite `DlcDB`, `CharacterDescriptionDB`, `CustomizationItemDB` or other DB files. Put only the map tables that you need into the mod.
+> **DlcIDString remark:** `DlcIDString` must be valid in the target game (6.7.2) or use the standard/empty value. `Quantum` in the Umbra example is an existing 6.7.2 DLC, so it works. For a new map/theme whose DLC ID does not exist in 6.7.2 (for example, `Wormhole`), do not reuse an unrelated existing DLC ID. Set the theme row `DlcIDString` to empty/`None` (like standard themes `Industrial`, `Farm`, `Common`) and the `ProceduralMaps` row `DlcIDString` to `"0"` (like standard maps). Otherwise the game logs `UDataTable::FindRow` warnings for the missing DLC ID and can hide the map from the Custom Game list.
 
 ### The selection row and the icon
 
@@ -80,6 +80,40 @@ The Custom Game map list also needs two items:
 
 - A `ProceduralMaps` row for the map. In the final fix, this row is in a **DLC-scoped** table: `/Game/Data/Dlc/Umbra/ProceduralMaps`. The table contains only `Uba_Level_01`. Do not overwrite the global `/Game/Data/ProceduralMaps`.
 - The map icon: `UI/UMGAssets/Icons/Maps/Umbra/iconMap_Uba_Level01.uasset` and `.uexp`. The row uses `SortingIndex = 20` and the thumbnail path `UI/Icons/Maps/Umbra/iconMap_Uba_Level01.png`. Do not remove the icon during file cleanup.
+
+### Lighting and `LightData`
+
+`Blueprints/GameplayElements/Lighting/LightData` is a **single global** `ULightingData` asset, not a per-DLC table. In 6.7.2 there is only one package at that path; DLC folders contain `LevelGen_ThemePropertiesDB` and `ProceduralMaps`, not `LightData`.
+
+`LightData` contains:
+
+- `DefaultLighting` and `DefaultAtlantaLighting`: fallback lighting Blueprints used when no theme row matches (`BP_Lighting_01_C` for the default).
+- `Descriptions`: an array of theme rows. Each row has:
+  - `ThemeName`: the theme `Name` from `LevelGen_ThemePropertiesDB` (for example `Wormhole`, `Umbra`, `Qatar`), not the display name or map name.
+  - `LightingDetailsLowMedium.LightBlueprint`: soft class path to the low/medium lighting Blueprint.
+  - `LightingDetailsHighUltra.LightBlueprint`: soft class path to the main lighting Blueprint.
+  - `LightingAtlanta.LightBlueprint`: optional Atlanta variant; often `None`.
+  - `TextureCube`: optional sky cubemap soft object path; often `None`.
+
+Example rows:
+
+```text
+ThemeName = Wormhole
+LowMedium = /Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting_LowEnd.BP_Wormhole_Lighting_LowEnd_C
+HighUltra = /Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting.BP_Wormhole_Lighting_C
+Atlanta = None
+TextureCube = None
+
+ThemeName = Umbra
+LowMedium = /Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C
+HighUltra = /Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C
+Atlanta = None
+TextureCube = None
+```
+
+Blueprint soft class paths use the form `/Game/.../BP_Name.BP_Name_C`; `TextureCube` uses `/Game/Textures/.../T_Name.T_Name` without `_C`. Lighting Blueprints are separate assets under `Blueprints/GameplayElements/Lighting/` and usually follow the names `BP_<Theme>_Lighting` and `BP_<Theme>_Lighting_LowEnd`. Map folders under `ProceduralLevelGeneration/TiledMaps/Completed/<NN-Theme>` help identify new themes; the row `ThemeName` still comes from `LevelGen_ThemePropertiesDB.Name`. If a current game version has an empty `LightData`, the rows can be reconstructed manually from the lighting Blueprint paths.
+
+The 6.7.2 private server ships with `pakchunk9399(Procedural Data)-WindowsNoEditor.pak`, which contains a large generalized `ProceduralGenerationData` and `LightData` with content data up to the game version current at the time this guide was written. Do not override these global packages in individual map mods; use the shared `Procedural Data` pak and keep only map-specific assets in the map mod.
 
 ### Dependencies and sound
 

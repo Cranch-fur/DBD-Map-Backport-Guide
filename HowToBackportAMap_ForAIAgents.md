@@ -1,4 +1,4 @@
-# Map Backporting — AI Fact Sheet
+﻿# Map Backporting — AI Fact Sheet
 
 **Human guides:** [English](HowToBackportAMap_EN.md) · [Русский](HowToBackportAMap_RU.md) · [中文](HowToBackportAMap_CN.md) · **AI fact sheet (this file)**
 
@@ -8,7 +8,7 @@
 
 **Reference install:** `E:\DBD 6.7.2 PS`.
 
-**Final reference pak:** `pakchunk9302(Toba Landing)-WindowsNoEditor.pak`. 1,723 files. 223,589,205 bytes. `UnrealPak -Verify` is healthy.
+**Final reference pak:** `pakchunk9303(Toba Landing)-WindowsNoEditor.pak`. 1,723 files. 223,589,205 bytes. `UnrealPak -Verify` is healthy.
 
 **Final verification:** 56/56 tiles loaded. 43/43 actors spawned. `BuildingDone` reached. 19 themes and 40 map rows. `Uba_Level_01` is row 0 with `SortingIndex=20` and icon `UI/Icons/Maps/Umbra/iconMap_Uba_Level01.png`. 0 material, shader, SuperStruct, DoorPanel, EscapeDoor, generator or basement errors.
 
@@ -89,7 +89,8 @@ DlcIDString = Quantum
 
 - `TilePath` and `MapPath` are folder names. They are not full paths.
 - `SubstitutionElements` and `AudioThemeSoundBank` are soft references. The DataTable is a dependency source.
-- In 6.7.2, `Data/Dlc/Umbra` belongs to another DLC (End Transmission). Do not overwrite `DlcDB`, `CharacterDescriptionDB`, `CustomizationItemDB` or other DB files. Add only `LevelGen_ThemePropertiesDB` (merge rows when necessary) and map-specific files.
+- **`DlcIDString`:** it must be a DLC ID that exists in the target game (6.7.2), or the standard/empty value. Umbra uses `Quantum`, which exists in 6.7.2. For a new map/theme whose DLC ID is absent in 6.7.2 (for example, `Wormhole`), do **not** reuse an unrelated existing DLC ID (for example, `Quantum`) and do **not** leave the new-version-only DLC ID. Set the theme row `DlcIDString` to empty/`None` (as in standard themes `Industrial`, `Farm`, `Common`) and set the `ProceduralMaps` row `DlcIDString` to `"0"` (as in standard maps `Ind_Foundry`, `Jnk_Garage`, `Wal_Level_01`). Otherwise `UContentScheduleManager::ApplyScheduleToThemeRecordWithDate` logs `UDataTable::FindRow : 'ID' requested row '<DlcID>' not in DataTable` and the map can be hidden from `GetAvailableMaps` / the Custom Game list.
+- Match the target-game row struct: 7.6.2 `ProceduralMap` has an extra `AreEventSpawnersEnabled` property and 7.6.2 `ThemeProperties` has an extra `AdditionElements` property that 6.7.2 does not have. Remove those properties from the row for 6.7.2. If the 7.6.2 text properties use localization keys absent from 6.7.2, replace the display strings with literal text.
 
 ### 1.3. Procedural map table and icon
 
@@ -97,6 +98,7 @@ DlcIDString = Quantum
 - Do **not** override global `/Game/Data/ProceduralMaps`.
 - Merged transient check: `ProceduralMaps` has 42 rows and includes `Uba_Level_01`. `LevelGen_ThemePropertiesDB` has 22 rows and includes `Umbra`.
 - Row data: `SortingIndex=20`. Thumbnail: `UI/Icons/Maps/Umbra/iconMap_Uba_Level01.png`.
+- `DlcIDString` in the `ProceduralMaps` row follows the same rule as the theme row: use `"0"` (standard maps such as `Ind_Foundry`, `Jnk_Garage`, `Wal_Level_01`) for a new map whose own DLC ID does not exist in 6.7.2, or a DLC ID that exists in 6.7.2 (`Quantum` for Umbra). Do not use a 7.6.2-only DLC ID or an unrelated DLC ID. The theme row uses empty/`None` for the standard case; the map row uses `"0"`.
 - Icon asset: `UI/UMGAssets/Icons/Maps/Umbra/iconMap_Uba_Level01.uasset` and `.uexp`. It is a self-contained `Texture2D` with no imports. The pak and staging must contain the icon.
 
 ### 1.4. Sound
@@ -135,6 +137,26 @@ DlcIDString = Quantum
 - **Exit gates:** `ProceduralGenerationData.EscapeTypeActors` (the `EscapeDoor` list) must contain the escape gate class. If the class is missing, the log shows `EscapeDoor actor not found in tile ...`.
 - **Generators:** 6.7.2 finds generator `TileSpawnPoint`s by an `ObjectSpawnModifier` with a class that descends from `GeneratorStandard_C`. `ComponentTags=["Generator01"]` alone is not sufficient.
 - **Basement:** `EGameplayElementType::Basement_Attachments` = 15 for the attachment spawner. `MeatLocker_Big` is the real basement spawner.
+
+### 1.7. Lighting data (`LightData`)
+
+- Path: `/Game/Blueprints/GameplayElements/Lighting/LightData` (`Blueprints/GameplayElements/Lighting/LightData.uasset` + `.uexp`). It is a single **global** `ULightingData` asset. There is no per-DLC `LightData` in 6.7.2; DLC-scoped folders contain `LevelGen_ThemePropertiesDB` and `ProceduralMaps`, not `LightData`.
+- Top-level properties: `DefaultLighting` (soft class, `BP_Lighting_01.BP_Lighting_01_C` in 6.7.2), `DefaultAtlantaLighting` (`BP_IndustrialLighting_Atl.BP_IndustrialLighting_Atl_C`), `Descriptions` (array of structs), `AdaptiveShadowMapControllersActor` (`BP_AdaptiveShadowMapControllers.BP_AdaptiveShadowMapControllers_C`).
+- Each `Descriptions` element has:
+  - `ThemeName` (`NameProperty`): matches `Name` in `LevelGen_ThemePropertiesDB` (for example `Wormhole`, `Umbra`, `Qatar`), not `DisplayName` or map name.
+  - `LightingDetailsLowMedium.LightBlueprint` (soft class path): low/medium lighting Blueprint.
+  - `LightingDetailsHighUltra.LightBlueprint` (soft class path): main lighting Blueprint.
+  - `LightingAtlanta.LightBlueprint` (soft class path or `None`): optional Atlanta variant.
+  - `TextureCube` (soft object path or `None`): optional sky cubemap.
+- Soft class path format: `/Game/Blueprints/GameplayElements/Lighting/BP_<Name>_Lighting.BP_<Name>_Lighting_C`; low-end: `.../BP_<Name>_Lighting_LowEnd.BP_<Name>_Lighting_LowEnd_C`. `TextureCube` uses `/Game/Textures/.../T_<Name>_HDR.T_<Name>_HDR` without `_C`.
+- Examples:
+  - `Wormhole`: LowMedium `/Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting_LowEnd.BP_Wormhole_Lighting_LowEnd_C`; HighUltra `/Game/Blueprints/GameplayElements/Lighting/BP_Wormhole_Lighting.BP_Wormhole_Lighting_C`; Atlanta `None`; TextureCube `None`.
+  - `Umbra`: LowMedium and HighUltra both `/Game/Blueprints/GameplayElements/Lighting/BP_Umbra_Lighting.BP_Umbra_Lighting_C`; Atlanta `None`; TextureCube `None`.
+  - `Industrial`: LowMedium `BP_IndustrialLighting_LowEnd.BP_IndustrialLighting_LowEnd_C`; HighUltra `BP_IndustrialLighting_01.BP_IndustrialLighting_01_C`; Atlanta `BP_IndustrialLighting_Atl.BP_IndustrialLighting_Atl_C`; TextureCube `/Game/Textures/Environment/Sky/T_Industrial_HDR.T_Industrial_HDR`.
+  - `Qatar`: LowMedium `BP_Qatar_Lighting_LowEnd.BP_Qatar_Lighting_LowEnd_C`; HighUltra `BP_Qatar_Lighting.BP_Qatar_Lighting_C`; Atlanta `BP_Qatar_Lighting_Atl.BP_Qatar_Lighting_Atl_C`; TextureCube `/Game/Textures/Environment/Sky/T_Haiti_HDR.T_Haiti_HDR`.
+- Missing theme row: the game falls back to `DefaultLighting` (`BP_Lighting_01_C`). Log line: `LogRenderingSequencer: Lighting : <BP>_C_<id> generated for theme: <Theme>, world: ProceduralLevel`.
+- Naming: lighting Blueprints are separate assets under `/Game/Blueprints/GameplayElements/Lighting/`; common names are `BP_<Theme>_Lighting`, `BP_<Theme>_Lighting_LowEnd`, `BP_<Theme>_Lighting_Atl`, but some themes use special names (for example `BP_Quantum_Lighting_Blueprint_Var2_C`, `BP_Halloween2023_Lighting_C`, `BP_K33Tunnels_Lighting_C`, `BP_Applepie_Lighting_Lowend_C`). Map folders under `/Game/ProceduralLevelGeneration/TiledMaps/Completed/<NN-Theme>` help identify new themes (for example `23-Applepie`, `24-Gelato`, `25-Quiche`); `ThemeName` still comes from `LevelGen_ThemePropertiesDB.Name`.
+- Shared global data: the 6.7.2 private server ships with `pakchunk9399(Procedural Data)-WindowsNoEditor.pak`, which already contains a large generalized `ProceduralGenerationData` and `LightData` with content data up to the game version current at the time this guide was written. Do not override these global packages in individual map mods; rely on the shared `Procedural Data` pak and keep only map-specific assets (including lighting Blueprints/textures and DLC-scoped `LevelGen_ThemePropertiesDB`/`ProceduralMaps`) in the map mod.
 
 ---
 
@@ -389,7 +411,8 @@ Method: Start the map. Read the log (`Could not find SuperStruct`, `Couldn't fin
 
 ### 5.8. Lighting
 
-- `Blueprints/GameplayElements/Lighting/LightData` maps `ThemeName` to a lighting Blueprint. Old 6.7.2 has no `Umbra` row. It uses `BP_Lighting_01`.
+- `Blueprints/GameplayElements/Lighting/LightData` is a single global asset that maps `ThemeName` to a lighting Blueprint. Old 6.7.2 has no `Umbra` row. It uses `BP_Lighting_01`.
+- See section 1.7 for the full `LightData` structure and examples. `LightData` is global, not DLC-scoped: the 6.7.2 private server already provides the generalized shared `ProceduralGenerationData` and `LightData` in `pakchunk9399(Procedural Data)-WindowsNoEditor.pak`; do not override these global packages in individual map mods.
 - Patch (`PatchLighting` and staging):
   - Copy the `Umbra` description from new `LightData` into old 6.7.2 `LightData`. Set `LowMedium` and `HighUltra` to `BP_Umbra_Lighting_C`.
   - Add `BP_Umbra_Lighting`. It inherits old `BP_Sky_Post_C`.
@@ -643,12 +666,13 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 - `9300`–`93XX` is reserved for map-related paks. Numbers follow the chronological order in which the maps were released in the game:
   - `9300` — `pakchunk9300(Streaming Lobby Base)-WindowsNoEditor.pak` (shared streaming lobby base).
   - `9301` — `pakchunk9301(Custom Lobby)-WindowsNoEditor.pak` (custom lobby).
-  - `9302` — `pakchunk9302(Toba Landing)-WindowsNoEditor.pak` (Umbra, the final build in this guide).
-  - `9303` — reserved for `Nostromo Landing`, the next map released in the game (`pakchunk9303(Nostromo Landing)-WindowsNoEditor.pak`).
+  - `9302` — reserved for `Hawkins Laboratory` (Qatar), the next map backport (`pakchunk9302(Hawkins Laboratory)-WindowsNoEditor.pak`).
+  - `9303` — `pakchunk9303(Toba Landing)-WindowsNoEditor.pak` (Umbra, the final build in this guide).
+  - `9304` — reserved for `Nostromo Landing`, the next map released in the game (`pakchunk9304(Nostromo Landing)-WindowsNoEditor.pak`).
   - For a new map, take the next unused number in this chronological sequence. Do not reuse a number already assigned to a map-related pak.
-- The final Umbra chunk is `9302`.
+- The final Umbra chunk is `9303`.
 - You do not need a `.sig` file when the exe is patched against signature checks (6.7.2 PS is patched). Do not reuse a foreign `.sig`.
-- Final deployed pak: `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9302(Toba Landing)-WindowsNoEditor.pak`. Built from `pakchunk9302_new_20261221j.pak` (1,723 files, 223,589,205 bytes).
+- Final deployed pak: `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9303(Toba Landing)-WindowsNoEditor.pak`. Built from `pakchunk9303_new_20261221j.pak` (1,723 files, 223,589,205 bytes).
 
 ---
 
@@ -728,9 +752,9 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 
 | Artifact | Path |
 |---|---|
-| Final deployed pak | `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9302(Toba Landing)-WindowsNoEditor.pak` |
-| Map-related pak numbers | `9300` Streaming Lobby Base, `9301` Custom Lobby, `9302` Toba Landing (Umbra), `9303` Nostromo Landing (reserved; next map in release chronology) |
-| Built pak copy | `...\Temp\opencode\pakchunk9302_new_20261221j.pak` (1,723 files, 223,589,205 bytes) |
+| Final deployed pak | `E:\DBD 6.7.2 PS\DeadByDaylight\Content\Paks\pakchunk9303(Toba Landing)-WindowsNoEditor.pak` |
+| Map-related pak numbers | `9300` Streaming Lobby Base, `9301` Custom Lobby, `9302` Hawkins Laboratory (reserved; next backport), `9303` Toba Landing (Umbra), `9304` Nostromo Landing (reserved; next map in release chronology) |
+| Built pak copy | `...\Temp\opencode\pakchunk9303_new_20261221j.pak` (1,723 files, 223,589,205 bytes) |
 | Pak list | `...\Temp\opencode\umbra_pak_list.txt` (1,723 entries) |
 | Config | `E:\DBD 6.7.2 PS\DeadByDaylight\Content\AssetRegistryAddons.txt` |
 | ASI | `E:\DBD 6.7.2 PS\DeadByDaylight\Binaries\ASI Mods\DBDAssetRegistry.asi` and `.pdb` |
@@ -761,6 +785,7 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 |---|---|---|
 | The game does not see the theme or map. | No AssetRegistry entry. Or the `ContentScheduleManager` cache was built before the late scan. | Add `AssetRegistryAddons.txt` and `DBDAssetRegistry.asi`. Call refresh `0x46CF4F0` after the scan of `TiledMaps/Completed`. Check `Refreshed ... result true`. |
 | The map is in `ProceduralMaps` but not in Custom Game. | The theme map `+0x48` has no theme. `GetAvailableMaps` uses the non-empty cache. | Call refresh `0x46CF4F0`. Make sure the DLC `ProceduralMaps` and icon exist. |
+| The map row exists in `ProceduralMaps`, but the map is absent from Custom Game; log has `UDataTable::FindRow : 'ID' requested row '<DlcID>' not in DataTable`. | `DlcIDString` in the theme row or `ProceduralMaps` row is not a valid 6.7.2 DLC ID (for example, a 7.6.2-only ID such as `Wormhole` or an unrelated DLC ID). | Set the theme row `DlcIDString` to empty/`None` (standard themes) and the `ProceduralMaps` row `DlcIDString` to `"0"` (standard maps), or use a DLC ID that exists in 6.7.2. Do not use an unrelated DLC ID. |
 | Tiles are not in `Tiles to load before sort`. Only `00-Common` loads. | Cooked scan `FAssetData` has no `ParentClass` tag. `UObjectLibrary` filters the records. | Cache `FAssetData` for `/Game/Blueprints/Tiles/...`. Inject the records in `GetAssetDataList`. Check `Cached` and `Injected` logs. |
 | The map tile has no icon. | The cleanup removed the icon as UI junk. | Restore `iconMap_Uba_Level01.uasset` and `.uexp` into staging and the pak. |
 | `Pak was not signed!` or `Invalid format!` | The file is a renamed zip, or the signature check is on. | Use UnrealPak. Use the patched exe. Do not use a foreign `.sig`. |
@@ -784,9 +809,9 @@ Verification after steps 9–14: 0 `missing usage flag` or `bUsedWithSkeletalMes
 | The blue logo screen is overexposed and the logo is invisible. | The additive blue overlay is too bright (`OverlayColor` near `(0.12,0.32,1.0)`) or `ScreenEmissiveIntensity` is too high. | Use a dark blue `OverlayColor=(0.006,0.016,0.06,1)`, keep `SubUV_Tint=(0.55,0.8,1.0,1)`, set `ScreenEmissiveIntensity=0.35`, and set `OverlayPulse_Max/Min=1`, `OverlayPulse_Speed=0`. |
 | The logo screen background looks like noisy fog and does not fit the monitor. | The overlay uses `T_Perlin_Noise_M` (cloudy noise) instead of a screen texture. | Set `Overlay=T_UBA_ScreenDisplay03_02_BC` (`/Game/Textures/Environment/Umbra/Props/T_UBA_ScreenDisplay03_02_BC`), `OverlayColor=(0.006,0.016,0.06,1)`, `OverlayVisibility=1`, `Overlay_Tiling_X/Y=1`. This gives a static dark-blue radar-grid background. |
 | `AttachTo ... is not static` on a DoorPanel. | A movable panel has a Static mobility override. | Remove the Static overrides in `BP_UBA_Escape01` DoorPanelB..J. |
-| Wrong or missing Umbra lighting. | Old `LightData` has no Umbra row. | Add the copied Umbra description (→ `BP_Umbra_Lighting_C`). Add the lighting Blueprint and sky textures. Keep old `BP_Sky_Post`. |
+| Wrong or missing Umbra lighting. | The shared `LightData` has no Umbra row, or a map mod overrides the global `LightData` and drops the Umbra row. | Use the shared `Procedural Data` pak (`pakchunk9399(Procedural Data)-WindowsNoEditor.pak`) that contains the generalized `LightData` and `ProceduralGenerationData`; do not override them per map mod. Add the lighting Blueprint and sky textures, and keep old `BP_Sky_Post`. If a row is missing, rebuild it from `Blueprints/GameplayElements/Lighting/BP_<Theme>_Lighting*` paths. |
 | `TileSets` or `NumberedTile` is different. | New `NumberedTile` is 10×30 and uses `NumberedTile02`. Other tilesets changed. | Do not overwrite these files in the game pak. Restore them only for the planner when necessary. |
-| Conflict with another mod. | Both mods use the same paths, or the other mod has a higher chunk. | Use the next unused number in the chronological `93XX` map sequence, above the conflicting mod. Do not reuse `9300`–`9303`. Check the load order. |
+| Conflict with another mod. | Both mods use the same paths, or the other mod has a higher chunk. | Use the next unused number in the chronological `93XX` map sequence, above the conflicting mod. Do not reuse `9300`–`9304`. Check the load order. |
 | Old `Data/Dlc/Umbra` conflict. | In 6.7.2, Umbra is End Transmission. | Add only map-specific tables. Do not overwrite `DlcDB` or other DB files. |
 | You need the map but not the lobby. | `LobbyUmbra.umap` is in the 7.0.0 base Paks, not in the DLC map export. | Treat the lobby separately. The playable map does not need the lobby. |
 | `Missing shader resource for hash ...`. | Unrelated old shader library entries. | Ignore these lines. |
